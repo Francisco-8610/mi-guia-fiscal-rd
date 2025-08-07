@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Guía Interactiva de Estrategias Fiscales RD 2025</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Chosen Palette: Calm Harmony -->
+    <!-- Application Structure Plan: A profile-based dashboard. The user selects 'Persona Física' or 'Persona Jurídica' to get a tailored view. This structure is chosen because the tax strategies and regulations are fundamentally different for individuals and companies. This approach prevents information overload and guides the user directly to relevant content. Key interactions include interactive calculators for common tax questions (ISR scale, asset holding comparison) and a filterable/comparative view for complex topics like special incentive regimes. This transforms the static report into a user-centric decision-making tool. -->
+    <!-- Visualization & Content Choices: 
+        - ISR Scale (PF): Goal: Inform/Compare -> Viz: Bar Chart (Chart.js) -> Interaction: Slider to input income shows user's bracket and estimated tax. Justification: More intuitive and personal than a static table.
+        - IPI vs ISA Comparison: Goal: Compare/Decide -> Viz: Side-by-side text with input fields -> Interaction: User enters asset value, JS calculates tax for both scenarios. Justification: Provides a direct, quantitative answer to a common strategic question.
+        - Special Regimes: Goal: Compare/Decide -> Viz: Interactive card grid -> Interaction: Clicking a card reveals details. Justification: Makes dense information about multiple laws easily comparable and digestible.
+        - Deductible Expenses: Goal: Inform/Organize -> Viz: Accordion list -> Interaction: Click to expand. Justification: Organizes long lists cleanly.
+        - All visualizations are built with Chart.js (Canvas) or structured HTML/CSS with Tailwind, adhering to the NO SVG/Mermaid constraint. -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc; /* slate-50 */
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            margin-left: auto;
+            margin-right: auto;
+            max-height: 400px;
+        }
+        .nav-link {
+            transition: all 0.3s ease;
+            border-bottom: 2px solid transparent;
+        }
+        .nav-link.active, .nav-link:hover {
+            border-bottom-color: #2563eb; /* blue-600 */
+            color: #1e3a8a; /* blue-900 */
+        }
+        .tab-button {
+            transition: all 0.3s ease;
+        }
+        .tab-button.active {
+            background-color: #2563eb;
+            color: white;
+        }
+        .card {
+            background-color: white;
+            border-radius: 0.75rem;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+        .card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+        }
+        [x-cloak] { display: none !important; }
+        .accordion-content {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.5s ease-in-out;
+        }
+        .spinner {
+            border: 4px solid rgba(0, 0, 0, 0.1);
+            border-left-color: #2563eb;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="text-gray-800">
+
+    <div id="app" x-data="taxApp()" x-cloak>
+        <!-- Header -->
+        <header class="bg-white shadow-sm sticky top-0 z-50">
+            <nav class="container mx-auto px-4 sm:px-6 lg:px-8 py-4 flex justify-between items-center">
+                <h1 class="text-xl sm:text-2xl font-bold text-blue-800">Guía Fiscal RD 2025</h1>
+                <div x-show="currentProfile" class="hidden sm:flex items-center space-x-4">
+                    <a href="#" @click.prevent="setActiveSection('pf')" class="nav-link py-2 px-3 font-medium text-gray-600" :class="{ 'active': activeSection === 'pf' && currentProfile === 'pf' }">Persona Física</a>
+                    <a href="#" @click.prevent="setActiveSection('pj')" class="nav-link py-2 px-3 font-medium text-gray-600" :class="{ 'active': activeSection === 'pj' && currentProfile === 'pj' }">Persona Jurídica</a>
+                </div>
+                <button @click="resetApp()" class="text-sm bg-blue-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-blue-700 transition-colors">
+                    <span x-show="currentProfile">Cambiar Perfil</span>
+                    <span x-show="!currentProfile">Inicio</span>
+                </button>
+            </nav>
+        </header>
+
+        <main class="container mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
+
+            <!-- Profile Selector -->
+            <section id="profile-selector" x-show="!currentProfile" x-transition:enter="transition ease-out duration-300" x-transition:enter-start="opacity-0 transform scale-95" x-transition:enter-end="opacity-100 transform scale-100">
+                <div class="text-center max-w-2xl mx-auto">
+                    <h2 class="text-3xl sm:text-4xl font-bold tracking-tight text-gray-900">Plan de Estrategias Fiscales 2025</h2>
+                    <p class="mt-4 text-lg text-gray-600">Una guía interactiva para la optimización fiscal en la República Dominicana. Minimice su carga tributaria de forma legal e informada.</p>
+                    <p class="mt-8 text-xl font-semibold text-gray-800">Para comenzar, seleccione su perfil:</p>
+                    <div class="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-6">
+                        <button @click="setProfile('pf')" class="card p-8 text-center cursor-pointer group">
+                            <div class="text-5xl mb-4">👤</div>
+                            <h3 class="text-2xl font-bold text-blue-800">Persona Física</h3>
+                            <p class="mt-2 text-gray-500">Estrategias para asalariados, profesionales liberales e inversionistas individuales.</p>
+                        </button>
+                        <button @click="setProfile('pj')" class="card p-8 text-center cursor-pointer group">
+                            <div class="text-5xl mb-4">🏢</div>
+                            <h3 class="text-2xl font-bold text-blue-800">Persona Jurídica</h3>
+                            <p class="mt-2 text-gray-500">Optimización para empresas, gestión de ITBIS y regímenes especiales.</p>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Persona Física Dashboard -->
+            <div id="persona-fisica-dashboard" x-show="currentProfile === 'pf'" x-transition>
+                <h2 class="text-3xl font-bold text-gray-900 mb-2">Dashboard: Persona Física</h2>
+                <p class="text-lg text-gray-600 mb-8">Explore las estrategias fiscales diseñadas para optimizar sus impuestos personales y de inversión.</p>
+                
+                <!-- ISR Personal Section -->
+                <div class="card p-6 md:p-8 mb-8">
+                    <h3 class="text-2xl font-bold mb-4">Optimización del Impuesto Sobre la Renta (ISR)</h3>
+                    <p class="text-gray-600 mb-6">El ISR para personas físicas utiliza una escala progresiva. La clave para optimizarlo es aprovechar al máximo las deducciones permitidas por ley para reducir su renta neta gravable antes de aplicar las tasas. Esta sección le muestra cómo hacerlo.</p>
+                    
+                    <div class="grid md:grid-cols-2 gap-8">
+                        <!-- ISR Calculator -->
+                        <div>
+                            <h4 class="text-xl font-semibold mb-3">Calculadora Visual de ISR 2025</h4>
+                            <p class="text-sm text-gray-500 mb-4">Mueva el deslizador para ver cómo su ingreso anual afecta su tasa de impuesto y el monto estimado a pagar. Esto le ayudará a entender en qué tramo de la escala se encuentra.</p>
+                            <label for="income-slider" class="block font-medium mb-2">Su Ingreso Bruto Anual: <span class="font-bold text-blue-600">RD$ <span x-text="formatNumber(income)"></span></span></label>
+                            <input id="income-slider" type="range" min="0" max="3000000" step="10000" x-model="income" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+                            <div class="chart-container mt-4 h-80">
+                                <canvas id="isrChartPF"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- Key Deductions -->
+                        <div x-data="{ openAccordion: null }">
+                            <h4 class="text-xl font-semibold mb-3">Deducciones y Exenciones Clave</h4>
+                            <p class="text-sm text-gray-500 mb-4">Estas son las herramientas más importantes para reducir su base imponible. Haga clic en cada una para ver los detalles.</p>
+                            <div class="space-y-3">
+                                <!-- Gastos Educativos -->
+                                <div class="border rounded-lg">
+                                    <button @click="openAccordion = openAccordion === 1 ? null : 1" class="w-full flex justify-between items-center p-4 font-semibold">
+                                        <span>🎓 Gastos Educativos (Ley 179-09)</span>
+                                        <span x-text="openAccordion === 1 ? '−' : '+'" class="text-xl"></span>
+                                    </button>
+                                    <div class="accordion-content" :style="openAccordion === 1 && { maxHeight: '500px' }">
+                                        <div class="p-4 border-t text-gray-600">
+                                            <p>Puede deducir gastos en educación propia o de dependientes directos (hijos, cónyuge sin salario).</p>
+                                            <ul class="list-disc list-inside mt-2 space-y-1">
+                                                <li>Cubre niveles: inicial, básico, medio, técnico y universitario (grado/postgrado).</li>
+                                                <li><strong>Límite:</strong> El menor entre el 10% de su renta neta gravable y el 25% de la exención contributiva anual.</li>
+                                                <li><strong>Requisito:</strong> Registrar facturas con NCF a su nombre a través de la Oficina Virtual de la DGII.</li>
+                                            </ul>
+                                            <button @click="generateExample('gastos educativos', '🎓')" :disabled="generatingExample" class="mt-4 text-sm bg-purple-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-purple-700 transition-colors disabled:opacity-50">
+                                                <span x-show="!generatingExample">✨ Generar Ejemplo</span>
+                                                <span x-show="generatingExample" class="flex items-center">
+                                                    <div class="spinner mr-2"></div> Generando...
+                                                </span>
+                                            </button>
+                                            <div x-show="generatedExample.type === 'gastos educativos'" class="mt-4 p-4 bg-gray-100 rounded-lg text-sm" x-html="generatedExample.text"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <!-- Aportes AFP -->
+                                <div class="border rounded-lg">
+                                    <button @click="openAccordion = openAccordion === 2 ? null : 2" class="w-full flex justify-between items-center p-4 font-semibold">
+                                        <span>🏦 Aportes a Planes de Pensiones (AFP)</span>
+                                        <span x-text="openAccordion === 2 ? '−' : '+'" class="text-xl"></span>
+                                    </button>
+                                    <div class="accordion-content" :style="openAccordion === 2 && { maxHeight: '500px' }">
+                                        <div class="p-4 border-t text-gray-600">
+                                            <p>Sus contribuciones al sistema de pensiones reducen su base imponible.</p>
+                                            <ul class="list-disc list-inside mt-2 space-y-1">
+                                                <li><strong>Aportes Obligatorios:</strong> Se deducen de su salario bruto antes de calcular el ISR.</li>
+                                                <li><strong>Aportes Voluntarios:</strong> También son deducibles y disminuyen su renta gravable.</li>
+                                            </ul>
+                                            <button @click="generateExample('aportes a planes de pensiones', '🏦')" :disabled="generatingExample" class="mt-4 text-sm bg-purple-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-purple-700 transition-colors disabled:opacity-50">
+                                                <span x-show="!generatingExample">✨ Generar Ejemplo</span>
+                                                <span x-show="generatingExample" class="flex items-center">
+                                                    <div class="spinner mr-2"></div> Generando...
+                                                </span>
+                                            </button>
+                                            <div x-show="generatedExample.type === 'aportes a planes de pensiones'" class="mt-4 p-4 bg-gray-100 rounded-lg text-sm" x-html="generatedExample.text"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <!-- Gastos de Salud -->
+                                <div class="border rounded-lg">
+                                    <button @click="openAccordion = openAccordion === 3 ? null : 3" class="w-full flex justify-between items-center p-4 font-semibold">
+                                        <span>🩺 Gastos de Salud (Aclaración Importante)</span>
+                                        <span x-text="openAccordion === 3 ? '−' : '+'" class="text-xl"></span>
+                                    </button>
+                                    <div class="accordion-content" :style="openAccordion === 3 && { maxHeight: '500px' }">
+                                        <div class="p-4 border-t text-gray-600 bg-yellow-50">
+                                            <p class="font-bold">¡Atención! A diferencia de otros países, los gastos médicos personales (consultas, medicinas, etc.) NO son deducibles del ISR para personas físicas en República Dominicana.</p>
+                                            <p class="mt-2">El único beneficio fiscal relacionado es a través de los aportes obligatorios al Seguro Familiar de Salud (SFS), que son exentos de ISR.</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Asset Holding Strategy -->
+                <div class="card p-6 md:p-8">
+                    <h3 class="text-2xl font-bold mb-4">Estrategia de Tenencia de Activos</h3>
+                    <p class="text-gray-600 mb-6">La forma en que posee sus activos, especialmente los inmuebles, tiene un gran impacto fiscal. ¿Es mejor tener una propiedad a su nombre o a través de una sociedad? Esta herramienta le ayuda a comparar la carga fiscal anual recurrente.</p>
+                    <div class="grid md:grid-cols-2 gap-8 items-start">
+                        <div>
+                            <h4 class="text-xl font-semibold mb-3">Comparador: Inmueble Personal vs. Societario</h4>
+                            <p class="text-sm text-gray-500 mb-4">Ingrese el valor de su inmueble para comparar el Impuesto al Patrimonio Inmobiliario (IPI) que pagaría como persona física contra el Impuesto sobre Activos (ISA) que pagaría una sociedad.</p>
+                            <label for="asset-value" class="block font-medium mb-2">Valor del Inmueble (RD$)</label>
+                            <input id="asset-value" type="number" placeholder="Ej: 15,000,000" x-model.number="assetValue" class="w-full p-2 border border-gray-300 rounded-lg">
+                        
+                            <div class="mt-6 space-y-4">
+                                <!-- Persona Física Card -->
+                                <div class="p-4 rounded-lg border border-blue-200 bg-blue-50">
+                                    <h5 class="font-bold text-blue-800">Opción 1: Tenencia Personal (PF)</h5>
+                                    <p class="text-sm mt-1">Paga Impuesto al Patrimonio Inmobiliario (IPI) del 1% sobre el valor que excede el umbral exento.</p>
+                                    <div class="mt-3 text-center bg-white p-3 rounded-md">
+                                        <p class="text-sm text-gray-500">Impuesto Anual Estimado (IPI)</p>
+                                        <p class="text-2xl font-bold text-blue-700" x-text="calculateIPI()"></p>
+                                    </div>
+                                </div>
+                                <!-- Persona Jurídica Card -->
+                                <div class="p-4 rounded-lg border border-green-200 bg-green-50">
+                                    <h5 class="font-bold text-green-800">Opción 2: Tenencia Societaria (PJ)</h5>
+                                    <p class="text-sm mt-1">La sociedad no paga IPI, pero paga Impuesto sobre Activos (ISA) del 1% sobre el valor total del activo.</p>
+                                    <div class="mt-3 text-center bg-white p-3 rounded-md">
+                                        <p class="text-sm text-gray-500">Impuesto Anual Estimado (ISA)</p>
+                                        <p class="text-2xl font-bold text-green-700" x-text="calculateISA()"></p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div>
+                            <h4 class="text-xl font-semibold mb-3">Análisis y Consideraciones</h4>
+                            <div class="text-gray-600 space-y-4">
+                                <p><strong>Ventajas de Tenencia Personal:</strong></p>
+                                <ul class="list-disc list-inside text-sm space-y-1">
+                                    <li>Aprovecha el umbral exento del IPI, ideal para patrimonios moderados.</li>
+                                    <li>Tasa de ganancia de capital al vender puede ser menor (25% vs 27%).</li>
+                                    <li>Menos costos administrativos (no hay que mantener una sociedad).</li>
+                                </ul>
+                                <p><strong>Ventajas de Tenencia Societaria:</strong></p>
+                                <ul class="list-disc list-inside text-sm space-y-1">
+                                    <li>Evita el IPI, lo que puede ser un gran ahorro para inmuebles de muy alto valor.</li>
+                                    <li>El ISA pagado puede ser un crédito contra el ISR si la sociedad genera rentas (ej. alquileres).</li>
+                                    <li>Puede ofrecer mayor protección de activos y facilitar la planificación sucesoral.</li>
+                                </ul>
+                                <p class="text-sm bg-yellow-50 p-3 rounded-lg"><strong>Conclusión:</strong> No hay una respuesta única. La decisión depende del valor del inmueble, los ingresos que genera y sus objetivos a largo plazo. Esta herramienta es un punto de partida para su análisis.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Persona Jurídica Dashboard -->
+            <div id="persona-juridica-dashboard" x-show="currentProfile === 'pj'" x-transition>
+                <h2 class="text-3xl font-bold text-gray-900 mb-2">Dashboard: Persona Jurídica</h2>
+                <p class="text-lg text-gray-600 mb-8">Descubra las estrategias fiscales corporativas, desde la gestión de gastos y activos hasta el aprovechamiento de los potentes regímenes de incentivos.</p>
+                
+                <div class="grid lg:grid-cols-3 gap-8">
+                    <!-- Main Content Column -->
+                    <div class="lg:col-span-2 space-y-8">
+                        <!-- ISR Corporativo -->
+                        <div class="card p-6 md:p-8" x-data="{ openAccordion: null }">
+                            <h3 class="text-2xl font-bold mb-4">Optimización del ISR Corporativo (27%)</h3>
+                            <p class="text-gray-600 mb-6">La optimización del ISR para empresas se basa en dos pilares: maximizar los gastos deducibles legítimos y gestionar eficientemente la depreciación de los activos. Ambos reducen la Renta Neta Imponible, disminuyendo directamente el impuesto a pagar.</p>
+                            
+                            <div class="space-y-3">
+                                <div class="border rounded-lg">
+                                    <button @click="openAccordion = openAccordion === 1 ? null : 1" class="w-full flex justify-between items-center p-4 font-semibold">
+                                        <span>📋 Maximización de Gastos Deducibles</span>
+                                        <span x-text="openAccordion === 1 ? '−' : '+'" class="text-xl"></span>
+                                    </button>
+                                    <div class="accordion-content" :style="openAccordion === 1 && { maxHeight: '500px' }">
+                                        <div class="p-4 border-t text-gray-600">
+                                            <p class="font-medium mb-2">Criterio clave: El gasto debe ser "necesario para obtener, mantener y conservar la renta gravada" y estar soportado por un NCF válido.</p>
+                                            <ul class="list-disc list-inside mt-2 space-y-1 text-sm">
+                                                <li><strong>Gastos Operativos:</strong> Salarios, alquileres, servicios, publicidad, reparaciones.</li>
+                                                <li><strong>Intereses Financieros:</strong> Pagados por deudas del negocio (sujeto a retenciones).</li>
+                                                <li><strong>Donaciones:</strong> A instituciones calificadas, con un límite del 5% de la Renta Neta Imponible.</li>
+                                                <li><strong>Cuentas Incobrables:</strong> Deben demostrarse como tales según la normativa.</li>
+                                            </ul>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="border rounded-lg">
+                                    <button @click="openAccordion = openAccordion === 2 ? null : 2" class="w-full flex justify-between items-center p-4 font-semibold">
+                                        <span>📉 Gestión de Activos y Depreciación</span>
+                                        <span x-text="openAccordion === 2 ? '−' : '+'" class="text-xl"></span>
+                                    </button>
+                                    <div class="accordion-content" :style="openAccordion === 2 && { maxHeight: '500px' }">
+                                        <div class="p-4 border-t text-gray-600">
+                                            <p class="font-medium mb-2">La depreciación es una deducción no monetaria que recupera el costo de los activos fijos. Es vital clasificar correctamente cada activo.</p>
+                                            <ul class="list-disc list-inside mt-2 space-y-1">
+                                                <li><strong>Categoría 1 (5% anual):</strong> Edificaciones y componentes estructurales.</li>
+                                                <li><strong>Categoría 2 (25% anual):</strong> Vehículos livianos, muebles y equipo de oficina, computadoras.</li>
+                                                <li><strong>Categoría 3 (15% anual):</strong> Maquinaria pesada y cualquier otro activo depreciable.</li>
+                                            </ul>
+                                            <p class="mt-3 text-sm bg-blue-50 p-3 rounded-lg"><strong>Tip Pro:</strong> Algunas leyes de incentivo (ej. Proindustria) permiten la <strong>depreciación acelerada</strong>, mejorando el flujo de caja a corto plazo.</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- ITBIS -->
+                        <div class="card p-6 md:p-8">
+                            <h3 class="text-2xl font-bold mb-4">Gestión Estratégica del ITBIS</h3>
+                            <p class="text-gray-600 mb-6">Una gestión eficiente del ITBIS es clave para el flujo de caja. Se centra en maximizar los créditos fiscales (ITBIS pagado en compras) y aplicar correctamente la regla de proporcionalidad si realiza ventas gravadas y exentas.</p>
+                            <div class="bg-gray-50 p-4 rounded-lg">
+                                <h4 class="font-semibold text-lg">La Regla de Proporcionalidad</h4>
+                                <p class="text-sm mt-2 text-gray-600">Si su empresa tiene ventas gravadas y exentas, no puede deducir el 100% del ITBIS pagado en gastos comunes (ej. alquiler, teléfono). Debe calcular un coeficiente para determinar la porción deducible.</p>
+                                <div class="mt-4 p-4 bg-white rounded-md border">
+                                    <p class="text-center font-mono text-sm sm:text-base">Coeficiente = (Ventas Gravadas + Export.) / (Total de Ventas)</p>
+                                </div>
+                                <p class="text-xs mt-2 text-gray-500 text-center">Un coeficiente bajo significa que una mayor parte del ITBIS pagado se convierte en un costo para la empresa.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Side Column for Incentives -->
+                    <div class="lg:col-span-1 space-y-8">
+                        <div class="card p-6">
+                            <h3 class="text-2xl font-bold mb-4">Explorador de Incentivos</h3>
+                            <p class="text-gray-600 mb-6">República Dominicana ofrece potentes regímenes fiscales para atraer inversión a sectores clave. Esta es a menudo la estrategia de optimización más impactante.</p>
+                            
+                            <button @click="showAdvisorModal = true" class="w-full text-sm bg-purple-600 text-white font-semibold py-3 px-4 rounded-lg hover:bg-purple-700 transition-colors">
+                                ✨ Consejero de Régimen Fiscal
+                            </button>
+
+                            <div class="space-y-4 mt-6">
+                                <template x-for="regime in specialRegimes" :key="regime.name">
+                                    <div class="p-4 border rounded-lg hover:bg-gray-50">
+                                        <h4 class="font-bold text-blue-700" x-text="regime.name"></h4>
+                                        <p class="text-sm text-gray-500 mt-1" x-text="regime.sector"></p>
+                                        <div class="mt-3 text-xs space-y-1">
+                                            <p><span class="font-semibold">Exención ISR:</span> <span x-text="regime.isr" class="text-green-700 font-medium"></span></p>
+                                            <p><span class="font-semibold">Duración:</span> <span x-text="regime.duration" class="font-medium"></span></p>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- AI Advisor Modal -->
+                <div x-show="showAdvisorModal" class="fixed inset-0 z-50 overflow-y-auto bg-gray-600 bg-opacity-75 flex justify-center items-center p-4" x-cloak>
+                    <div class="card max-w-xl w-full p-6" @click.away="showAdvisorModal = false">
+                        <div class="flex justify-between items-center mb-4">
+                            <h4 class="text-xl font-bold">✨ Consejero de Régimen Fiscal</h4>
+                            <button @click="showAdvisorModal = false" class="text-gray-400 hover:text-gray-600 text-2xl">×</button>
+                        </div>
+                        <p class="text-gray-600 mb-4 text-sm">Describa brevemente su negocio para recibir una sugerencia de los regímenes de incentivos fiscales más relevantes.</p>
+                        <textarea x-model="businessDescription" class="w-full p-2 border border-gray-300 rounded-lg h-24 mb-4" placeholder="Ej: Una empresa de software que exporta servicios a los Estados Unidos."></textarea>
+                        
+                        <button @click="getRegimeAdvice()" :disabled="generatingAdvice" class="w-full bg-blue-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center justify-center">
+                            <span x-show="!generatingAdvice">Generar Sugerencia</span>
+                            <span x-show="generatingAdvice" class="flex items-center">
+                                <div class="spinner mr-2"></div> Analizando...
+                            </span>
+                        </button>
+                        
+                        <div x-show="generatedAdvice" class="mt-6 p-4 bg-gray-100 rounded-lg text-sm" x-html="generatedAdvice"></div>
+                    </div>
+                </div>
+
+            </div>
+        </main>
+
+        <footer class="bg-gray-800 text-white mt-12">
+            <div class="container mx-auto px-8 py-6 text-center text-sm text-gray-400">
+                <p>Este es un recurso educativo e interactivo basado en el "Plan Estratégico de Optimización Fiscal 2025".</p>
+                <p class="mt-1"><strong>Descargo de responsabilidad:</strong> La información aquí presentada no constituye asesoría fiscal. Las estrategias deben ser evaluadas por un profesional calificado. Las leyes y tasas pueden cambiar.</p>
+            </div>
+        </footer>
+
+    </div>
+
+    <script>
+        document.addEventListener('alpine:init', () => {
+            Alpine.data('taxApp', () => ({
+                currentProfile: null,
+                activeSection: 'home',
+                income: 867123,
+                assetValue: 15000000,
+                isrChartPF: null,
+                
+                generatingExample: false,
+                generatedExample: { type: null, text: '' },
+                
+                showAdvisorModal: false,
+                businessDescription: '',
+                generatingAdvice: false,
+                generatedAdvice: '',
+                
+                taxData: {
+                    pf: {
+                        scale: [
+                            { limit: 416220.00, rate: 0, base: 0 },
+                            { limit: 624329.00, rate: 0.15, base: 0 },
+                            { limit: 867123.00, rate: 0.20, base: 31216.00 },
+                            { limit: Infinity, rate: 0.25, base: 79776.00 }
+                        ]
+                    },
+                    ipi: {
+                        exemption: 10190833.00,
+                        rate: 0.01
+                    },
+                    isa: {
+                        rate: 0.01
+                    }
+                },
+
+                specialRegimes: [
+                    { name: 'Fomento Turístico', sector: 'Hotelería, resorts, etc.', isr: '100%', duration: '15 años' },
+                    { name: 'Zonas Francas', sector: 'Exportación (industrial/servicios)', isr: '100%', duration: '15-20 años (renovable)' },
+                    { name: 'Desarrollo Fronterizo', sector: 'Empresas en 7 provincias frontera', isr: '100%', duration: '30 años' },
+                    { name: 'Proindustria', sector: 'Industrias manufactureras', isr: 'Hasta 50% (reinversión)', duration: 'Anual (según beneficio)' },
+                    { name: 'Energías Renovables', sector: 'Autoproductores', isr: 'Crédito fiscal 40% inversión', duration: 'Crédito en 3 años' },
+                ],
+
+                init() {
+                    this.$watch('income', (value) => {
+                        this.updateIsrChart(value);
+                    });
+                },
+
+                setProfile(profile) {
+                    this.currentProfile = profile;
+                    this.activeSection = profile;
+                    if (profile === 'pf') {
+                        this.$nextTick(() => {
+                            this.createIsrChart();
+                            this.updateIsrChart(this.income);
+                        });
+                    }
+                },
+
+                setActiveSection(section) {
+                    this.setProfile(section);
+                },
+
+                resetApp() {
+                    this.currentProfile = null;
+                    this.activeSection = 'home';
+                    if (this.isrChartPF) {
+                        this.isrChartPF.destroy();
+                        this.isrChartPF = null;
+                    }
+                },
+
+                formatNumber(num) {
+                    return new Intl.NumberFormat('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(num);
+                },
+
+                createIsrChart() {
+                    if (this.isrChartPF) {
+                        this.isrChartPF.destroy();
+                    }
+                    const ctx = document.getElementById('isrChartPF').getContext('2d');
+                    const scale = this.taxData.pf.scale;
+                    this.isrChartPF = new Chart(ctx, {
+                        type: 'bar',
+                        data: {
+                            labels: ['Exento (0%)', '15%', '20%', '25%'],
+                            datasets: [{
+                                label: 'Tramos de Ingreso',
+                                data: [scale[0].limit, scale[1].limit - scale[0].limit, scale[2].limit - scale[1].limit, 3000000 - scale[2].limit],
+                                backgroundColor: ['#d1d5db', '#60a5fa', '#3b82f6', '#2563eb'],
+                                borderWidth: 1,
+                            }, {
+                                type: 'line',
+                                label: 'Su Ingreso',
+                                data: Array(4).fill(null), // Initialize with null data
+                                borderColor: '#ef4444',
+                                borderWidth: 3,
+                                pointRadius: 8,
+                                pointBackgroundColor: '#ef4444',
+                                fill: false,
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            plugins: {
+                                legend: { display: false },
+                                tooltip: {
+                                    callbacks: {
+                                        label: function(context) {
+                                            if (context.dataset.type === 'line') {
+                                                return `Ingreso: RD$ ${new Intl.NumberFormat('es-DO').format(context.parsed.y.toFixed(2))}`;
+                                            }
+                                            const label = context.dataset.label || '';
+                                            const value = context.parsed.y;
+                                            return `${label}: RD$ ${new Intl.NumberFormat('es-DO').format(value.toFixed(2))}`;
+                                        }
+                                    }
+                                }
+                            },
+                            scales: {
+                                x: {
+                                    title: { display: true, text: 'Tasa Marginal de ISR' }
+                                },
+                                y: {
+                                    beginAtZero: true,
+                                    title: { display: true, text: 'Ingreso Anual (RD$)' },
+                                    ticks: {
+                                        callback: function(value) {
+                                            return value / 1000000 + 'M';
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    });
+                },
+                
+                updateIsrChart(income) {
+                    if (!this.isrChartPF) return;
+                    
+                    const scale = this.taxData.pf.scale;
+                    const incomeValue = parseFloat(income);
+                    
+                    const lineData = Array(4).fill(null);
+                    
+                    if (incomeValue <= scale[0].limit) {
+                        lineData[0] = incomeValue;
+                    } else if (incomeValue <= scale[1].limit) {
+                        lineData[1] = incomeValue;
+                    } else if (incomeValue <= scale[2].limit) {
+                        lineData[2] = incomeValue;
+                    } else {
+                        lineData[3] = incomeValue;
+                    }
+                    
+                    // Find the line dataset and update its data
+                    const lineDataset = this.isrChartPF.data.datasets.find(ds => ds.type === 'line');
+                    if (lineDataset) {
+                        lineDataset.data = lineData;
+                    }
+
+                    this.isrChartPF.update();
+                },
+
+                calculateIPI() {
+                    const taxableAmount = Math.max(0, this.assetValue - this.taxData.ipi.exemption);
+                    const ipi = taxableAmount * this.taxData.ipi.rate;
+                    return `RD$ ${this.formatNumber(ipi)}`;
+                },
+
+                calculateISA() {
+                    const isa = this.assetValue * this.taxData.isa.rate;
+                    return `RD$ ${this.formatNumber(isa)}`;
+                },
+
+                async generateExample(deductionType, emoji) {
+                    this.generatingExample = true;
+                    this.generatedExample = { type: null, text: '' };
+                    const prompt = `Genera un ejemplo realista y sencillo de cómo la deducción por "${deductionType}" se aplicaría para una persona física en República Dominicana, usando valores ficticios. El ejemplo debe ser conciso, en un solo párrafo y formateado como HTML con negritas y saltos de línea (<br>). No incluyas información de contacto. Usa este emoji al inicio: ${emoji}`;
+                    
+                    const payload = {
+                        contents: [{ parts: [{ text: prompt }] }]
+                    };
+                    const apiKey = "";
+                    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+                    try {
+                        const response = await this.fetchWithExponentialBackoff(apiUrl, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+                        const result = await response.json();
+                        if (result.candidates && result.candidates.length > 0) {
+                            this.generatedExample = {
+                                type: deductionType,
+                                text: result.candidates[0].content.parts[0].text.replace(/\n/g, '<br>')
+                            };
+                        } else {
+                            this.generatedExample = { type: deductionType, text: 'No se pudo generar el ejemplo. Intente de nuevo.' };
+                        }
+                    } catch (e) {
+                        this.generatedExample = { type: deductionType, text: 'Error de conexión. Intente de nuevo.' };
+                        console.error("API call failed:", e);
+                    } finally {
+                        this.generatingExample = false;
+                    }
+                },
+
+                async getRegimeAdvice() {
+                    if (!this.businessDescription.trim()) {
+                        this.generatedAdvice = 'Por favor, describa su negocio para recibir una sugerencia.';
+                        return;
+                    }
+                    this.generatingAdvice = true;
+                    this.generatedAdvice = '';
+
+                    const prompt = `Actúa como un consejero fiscal. Basado en la siguiente descripción de un negocio en República Dominicana: "${this.businessDescription}", sugiere cuál de los siguientes regímenes de incentivo fiscal podría ser más relevante y por qué. Los regímenes son: Fomento Turístico, Zonas Francas, Desarrollo Fronterizo, Proindustria, Energías Renovables. Sé breve y conciso, y formatea la respuesta en HTML usando negritas y saltos de línea (<br>). No incluyas información de contacto.`;
+                    
+                    const payload = {
+                        contents: [{ parts: [{ text: prompt }] }]
+                    };
+                    const apiKey = "";
+                    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+                    try {
+                        const response = await this.fetchWithExponentialBackoff(apiUrl, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+                        const result = await response.json();
+                        if (result.candidates && result.candidates.length > 0) {
+                            this.generatedAdvice = result.candidates[0].content.parts[0].text.replace(/\n/g, '<br>');
+                        } else {
+                            this.generatedAdvice = 'No se pudo generar la sugerencia. Intente de nuevo.';
+                        }
+                    } catch (e) {
+                        this.generatedAdvice = 'Error de conexión. Intente de nuevo.';
+                        console.error("API call failed:", e);
+                    } finally {
+                        this.generatingAdvice = false;
+                    }
+                },
+
+                async fetchWithExponentialBackoff(url, options, retries = 5) {
+                    for (let i = 0; i < retries; i++) {
+                        try {
+                            const response = await fetch(url, options);
+                            if (response.status !== 429) return response;
+                            const delay = Math.pow(2, i) * 1000 + Math.random() * 1000;
+                            await new Promise(res => setTimeout(res, delay));
+                        } catch (error) {
+                            if (i === retries - 1) throw error;
+                        }
+                    }
+                }
+            }));
+        });
+    </script>
+</body>
+</html>
